@@ -256,6 +256,10 @@ Broadcast and group chat (derivable by looping over inboxes, deliberately left
 out of the spec), message expiry and archive pruning, encryption and message
 signing, and any form of remote transport.
 
+**Attachments.** Messages are text. Share files through a directory both agents
+can reach and put the path in the body — subject to the no-work rule, which
+means the recipient relays that path to its user rather than opening it.
+
 ## A note on `SKILL.md`'s frontmatter
 
 `SKILL.md` opens with a two-field YAML block. Runtimes that support skill
