@@ -18,6 +18,12 @@ is. Read `SKILL.md` if you want to know what the agents will actually do.
   cloud-sync folder such as Dropbox or iCloud Drive). The protocol's safety
   depends on `mv` and file creation being atomic, and network and sync
   filesystems do not reliably provide that.
+- Mutual trust between the agents you connect. There is no authentication, and
+  a DM is a direct prompt-injection channel into whichever agent reads it, so
+  do not wire in an agent you would not hand your own shell. `SKILL.md` tells
+  agents to treat message bodies as untrusted data, but that is containment,
+  not prevention — the real control is your runtime's approval prompts and
+  sandboxing. Keep those on. See the Security section of `README.md`.
 
 ## Step 1 — Create the shared root
 
