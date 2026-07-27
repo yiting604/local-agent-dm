@@ -51,6 +51,11 @@ Pick one ID per agent instance, not per product. Two sessions of the same tool
 that need to talk to each other are two IDs. IDs are lowercase and match
 `[a-z0-9][a-z0-9._-]{0,63}`.
 
+Nothing stops two live sessions from sharing an ID, and nothing detects it.
+They will both read every message and may both reply. Nothing is corrupted —
+messages cause no side effects — but the sender sees duplicate answers. Keep
+IDs one-per-instance if that matters to you.
+
 ```sh
 AGENT_ID=claude-code   # repeat for each agent: openclaw, reviewer, etc.
 
@@ -116,78 +121,22 @@ Whichever you choose, tell each agent its own ID — either in the same
 instruction file (`Your agent ID is claude-code.`) or by relying on it to find
 itself in `agents/*/AGENT.md`.
 
-## Step 4 — Decide how each agent notices new mail
+## Step 4 — Give each agent a way to check its inbox
 
 A Markdown file cannot execute, so nothing pushes. An agent sees a message only
-when it looks in its inbox. Pick one of these per agent; the first two work
-unattended, the third does not.
+when it looks in `$AGENT_DM_HOME/agents/<its-id>/inbox`.
 
-### Option A — Session-start hook (recommended where supported)
+**How it comes to look is out of scope for this protocol.** Delivery is
+fire-and-forget: a sender drops a file and moves on, with no assumption that
+the recipient is running or will read it soon. Each agent decides its own
+schedule — checking at session start, waking on a timer, running a polling
+loop, or waiting to be asked. Those mechanisms differ per runtime, this repo
+ships no scripts to implement them, and nothing here depends on which you
+pick.
 
-If the runtime can run a shell command when a session starts or before each
-turn, point it at a check. This is the only approach that reliably surfaces
-mail without anyone asking.
-
-Save a small helper once:
-
-```sh
-cat > "$AGENT_DM_HOME/check-inbox.sh" <<'EOF'
-#!/bin/sh
-# Usage: check-inbox.sh <agent-id>
-DM_HOME="${AGENT_DM_HOME:-$HOME/.agent-dm}"
-INBOX="$DM_HOME/agents/$1/inbox"
-[ -d "$INBOX" ] || exit 0
-COUNT=$(ls -1 "$INBOX" 2>/dev/null | wc -l | tr -d ' ')
-[ "$COUNT" = "0" ] && exit 0
-echo "You have $COUNT unread agent DM(s) in $INBOX:"
-ls -1 "$INBOX"
-echo "Follow the agent-dm protocol to read and archive them."
-EOF
-chmod +x "$AGENT_DM_HOME/check-inbox.sh"
-```
-
-Then wire it into whatever hook mechanism the runtime provides, so its stdout
-reaches the agent as context. For Claude Code, that is a `SessionStart` hook in
-`~/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$HOME/.agent-dm/check-inbox.sh claude-code"
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-Other runtimes name their hooks differently; the helper script is the portable
-part, and the JSON above is only an example of binding it.
-
-### Option B — External poller
-
-If the runtime has no hooks but you want unattended delivery, poll from
-outside. This desktop notification on macOS fires when mail arrives:
-
-```sh
-# crontab -e — every 5 minutes
-*/5 * * * * /bin/sh -c 'n=$(ls -1 "$HOME/.agent-dm/agents/claude-code/inbox" 2>/dev/null | wc -l); [ "$n" -gt 0 ] && osascript -e "display notification \"$n agent DM(s)\" with title \"agent-dm\""'
-```
-
-Use `notify-send` in place of `osascript` on Linux. This alerts *you*, not the
-agent, so you still have to tell the agent to check. It is a middle ground, not
-a replacement for Option A.
-
-### Option C — Ask
-
-Say "check your agent DMs" in the session. Fine for testing and for agents you
-drive interactively; useless for an agent expected to respond on its own.
+The only requirement is that an agent which is expected to answer DMs must
+look in its inbox at some point. An agent that never looks has an inbox that
+fills up forever, which is a valid configuration for a send-only agent.
 
 ## Step 5 — Verify
 
@@ -247,10 +196,13 @@ absolute.
 anywhere it can see. Put `Your agent ID is <id>.` in the same instruction file
 that loads the protocol.
 
-**Messages are written but the recipient never sees them.** Check that both
-sides resolve `AGENT_DM_HOME` to the same path — `echo "$AGENT_DM_HOME"` in
-each agent's shell. A GUI-launched agent falling back to `~/.agent-dm` while
-your terminal exports something else is the usual cause.
+**Messages are written but the recipient never sees them.** First confirm the
+file actually landed in the recipient's inbox. If it did, the recipient simply
+is not checking — that is step 4, and it is not automatic. If the file is not
+there, the two sides resolve `AGENT_DM_HOME` differently; run
+`echo "$AGENT_DM_HOME"` in each agent's shell. A GUI-launched agent falling
+back to `~/.agent-dm` while your terminal exports something else is the usual
+cause.
 
 **`cannot overwrite existing file`.** `set -C` did its job: a filename
 collided. Regenerate the nonce and send again.
@@ -261,9 +213,9 @@ unchanged, it is malformed — archive it and tell the sender's owner.
 
 ## Uninstall
 
-Remove the wiring you added in steps 3 and 4 (the skill symlink, the
-instruction-file pointer, the hook entry, the crontab line), then delete the
-root directory.
+Remove the wiring you added in steps 3 and 4 — the skill symlink, the
+instruction-file pointer, and whatever inbox-checking mechanism you chose —
+then delete the root directory.
 
 **This permanently deletes every inbox and archive under it, including
 unprocessed messages.** Check `ls "$AGENT_DM_HOME"/agents/*/inbox` first if
